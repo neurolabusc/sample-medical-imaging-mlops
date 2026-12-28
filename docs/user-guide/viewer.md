@@ -65,12 +65,11 @@ it with `pydicom` + Pillow (OpenJPEG) and returns a gzipped NIfTI instead:
 |---|---|
 | **View** dropdown | Multiplanar + 3D, axial, coronal, sagittal, or 3D render |
 | **Overlay opacity** slider | Fade the prediction mask over the source image |
-| Drag | Change slices |
-| Scroll | Zoom |
+| Drag | Move the crosshair (rotate in 3D) |
+| Scroll | Change slice (zoom in 3D) |
 | Right-drag | Adjust contrast |
 
-The prediction mask renders with the `nih` colormap for multi-label
-segmentations.
+Each mask label gets its own color, matching the sidebar legend.
 
 ## Automatic Prefill from Inference Runs
 

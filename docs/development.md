@@ -471,3 +471,9 @@ curl -X POST http://localhost:8000/api/evaluation/sync
 2. Include it in `templates/index.html` (or `base.html`) with `{{ static_script('js/<name>.js') }}`, after `safe_html.js`
 3. Build dynamic markup with `` html`...` `` and insert it with `setHTML()` — never `innerHTML`
 4. Add SRI `integrity` attributes for any new external CDN resources
+
+### Updating NiiVue
+
+From the `@niivue/niivue` npm tarball, replace `static/vendor/niivue/` with the
+license files, `PORTING.md`, `dist/standalone/niivue.webgl2.js` and the
+`chunks/` it imports. Then bump `?v=` in `templates/viewer.html`.

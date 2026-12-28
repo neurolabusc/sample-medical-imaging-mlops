@@ -6,16 +6,20 @@
 // safe-DOM helpers come from safe_html.js (loaded first in viewer.html).
 
 let _nvViewer = null;
+let _nvAttached = null;   // rejects when WebGL2 is unavailable
+let _viewerLoadId = 0;
 
 function viewerInit() {
     if (_nvViewer) return _nvViewer;
-    _nvViewer = new niivue.Niivue({
-        show3Dcrosshair: true,
-        backColor: [0.08, 0.09, 0.11, 1],
+    _nvViewer = new niivue.NiiVue({
+        backgroundColor: [0.08, 0.09, 0.11, 1],
+        sliceType: niivue.SLICE_TYPE.MULTIPLANAR,
     });
-    _nvViewer.attachTo('viewer-canvas');
-    _nvViewer.setSliceType(_nvViewer.sliceTypeMultiplanar);
-    _nvViewer.onLocationChange = _viewerOnLocation;
+    _nvViewer.addEventListener('locationChange', function (ev) { _viewerOnLocation(ev.detail); });
+    _nvAttached = _nvViewer.attachTo('viewer-canvas');
+    _nvAttached.catch(function (e) {
+        document.getElementById('viewer-status').textContent = 'Viewer unavailable: ' + e.message;
+    });
     return _nvViewer;
 }
 
@@ -89,20 +93,17 @@ function _viewerBuildLegend(vol, maskUri) {
     if (!Object.keys(_legend.names).length) viewerLoadLabelNames(true);
 }
 
-// Discrete label LUT on the mask volume; hidden labels get alpha 0.
+// Discrete label colormap on the mask volume.
 function _viewerApplyLabelLut() {
-    const vol = _legend.vol;
-    if (!vol || !_nvViewer) return;
-    const M = Math.max(_legend.maxLabel, 1);
-    const R = [], G = [], B = [], A = [], I = [], labels = [];
-    for (let v = 0; v <= M; v++) {
+    const R = [], G = [], B = [];
+    for (let v = 0; v <= _legend.maxLabel; v++) {
         const rgb = _legendRgb(v);
-        R.push(rgb[0]); G.push(rgb[1]); B.push(rgb[2]); I.push(v);
-        A.push(v === 0 || _legend.hidden.has(v) || _legend.counts[v] === undefined ? 0 : 255);
-        labels.push(v === 0 ? '' : _legendName(v));
+        R.push(rgb[0]); G.push(rgb[1]); B.push(rgb[2]);
     }
-    vol.setColormapLabel({ R: R, G: G, B: B, A: A, I: I, labels: labels });
-    _nvViewer.updateGLVolume();
+    // `labels` marks a label colormap; empty, as the sidebar is the legend.
+    const colormap = _nvViewer.addColormap('viewer-labels', { R: R, G: G, B: B, labels: [] });
+    _nvViewer.setVolume(window._viewerMaskIndex,
+        { colormap: colormap, hiddenLabels: [..._legend.hidden] });
 }
 
 function viewerRenderLegend() {
@@ -165,9 +166,11 @@ async function viewerLoadLabelNames(silent) {
                      : (_legend.maskUri ? 'mask_s3_uri=' + encodeURIComponent(_legend.maskUri) : '');
     if (!query) { if (!silent) note.textContent = 'Enter the endpoint that produced this mask.'; return; }
     note.textContent = 'Looking up label names…';
+    const loadId = _viewerLoadId;
     try {
         const r = await fetch('/api/viewer/labels?' + query);
         const d = await r.json();
+        if (loadId !== _viewerLoadId) return;   // names belong to an earlier mask
         if (!r.ok) throw new Error(d.detail || 'label lookup failed');
         if (!ep && d.endpoint_name) epField.value = d.endpoint_name;
         const src = d.endpoint_name || ep;
@@ -175,9 +178,9 @@ async function viewerLoadLabelNames(silent) {
         const n = Object.keys(_legend.names).length;
         note.textContent = n ? ('Names from ' + src + ' (' + n + ' defined).')
                              : (d.note || 'No label names found — showing label values.');
-        _viewerApplyLabelLut();
         viewerRenderLegend();
     } catch (e) {
+        if (loadId !== _viewerLoadId) return;
         note.textContent = 'Label names unavailable: ' + e.message;
     }
 }
@@ -219,8 +222,10 @@ async function viewerLoad(silent) {
         return;
     }
     status.textContent = 'Loading volumes…';
+    const loadId = ++_viewerLoadId;
+    const nv = viewerInit();
     try {
-        const nv = viewerInit();
+        await _nvAttached;
         const volumes = [];
         if (imgUri) {
             volumes.push({ url: _viewerUrl(imgUri),
@@ -233,11 +238,12 @@ async function viewerLoad(silent) {
                            opacity: 0.55 });
         }
         await nv.loadVolumes(volumes);
+        if (loadId !== _viewerLoadId) return;   // superseded loads also resolve
         // Single-slice (2D) volumes: multiplanar/3D render adds nothing and
         // can trip NiiVue's render-object math — switch to axial.
         const dims = nv.volumes[0] && nv.volumes[0].dims; // [ndim, x, y, z, ...]
         if (dims && dims[3] === 1) {
-            nv.setSliceType(nv.sliceTypeAxial);
+            nv.sliceType = niivue.SLICE_TYPE.AXIAL;
             const sel = document.getElementById('viewer-slice-type');
             if (sel) sel.value = 'axial';
         }
@@ -252,6 +258,11 @@ async function viewerLoad(silent) {
             ? 'Loaded image + prediction overlay.'
             : 'Loaded 1 volume.';
     } catch (e) {
+        if (loadId !== _viewerLoadId) return;
+        // Don't leave the previous scan on screen under the new URIs.
+        window._viewerMaskIndex = -1;
+        _viewerHideLegend();
+        nv.removeAllVolumes();
         status.textContent = 'Load failed: ' + e.message;
         if (!silent) notify('Viewer load failed: ' + e.message, 'error');
     }
@@ -261,19 +272,12 @@ function viewerSetOpacity(val) {
     document.getElementById('viewer-opacity-label').textContent =
         Math.round(Number(val) * 100) + '%';
     if (!_nvViewer || window._viewerMaskIndex < 0) return;
-    _nvViewer.setOpacity(window._viewerMaskIndex, Number(val));
+    _nvViewer.setVolume(window._viewerMaskIndex, { opacity: Number(val) });
 }
 
 function viewerSetSliceType(kind) {
     const nv = viewerInit();
-    const map = {
-        axial: nv.sliceTypeAxial,
-        coronal: nv.sliceTypeCoronal,
-        sagittal: nv.sliceTypeSagittal,
-        render: nv.sliceTypeRender,
-        multiplanar: nv.sliceTypeMultiplanar,
-    };
-    nv.setSliceType(map[kind] !== undefined ? map[kind] : nv.sliceTypeMultiplanar);
+    nv.sliceType = niivue.SLICE_TYPE[kind.toUpperCase()];
 }
 
 async function viewerLoadRecent() {

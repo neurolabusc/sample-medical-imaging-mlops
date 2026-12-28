@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 > **Research use only.** MedAnvil and the models it trains or deploys are not medical devices and must not be used for clinical diagnosis.
 
+## [Unreleased]
+
+### Changed
+
+- Prediction Viewer: NiiVue 0.44.2 → 1.0.0-rc.368 (WebGL2 standalone ES modules). Mask labels no longer blend at region edges on 2D slices.
+
 ## [1.1.0] - 2026-11-13
 
 This release adds MONAI Model Zoo and NVIDIA NV-Segment-CT bundle support, a preprocessing pipeline and a prediction viewer. It also hardens the dashboard and the SageMaker containers. **Rebuild and re-push all container images after upgrading** (see [Upgrade notes](#upgrade-notes)).

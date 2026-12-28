@@ -136,11 +136,15 @@
     <div class="viewer-statusbar">
         <span id="viewer-status"></span>
         <span id="viewer-location" style="color:#232f3e;"></span>
-        <span style="margin-left:auto;">Drag to change slices · scroll to zoom · right-drag for contrast</span>
+        <span style="margin-left:auto;">Drag to move crosshair · scroll to change slice · right-drag for contrast</span>
     </div>
 </div>
 
-{{ static_script('vendor/niivue/niivue.umd.js') }}
+<script type="module">
+    // Module scripts run before DOMContentLoaded, when viewer.js first needs NiiVue.
+    import * as niivue from '/static/vendor/niivue/niivue.webgl2.js?v=1.0.0-rc.368';
+    window.niivue = niivue;
+</script>
 {{ static_script('js/safe_html.js') }}
 {{ static_script('js/viewer.js') }}
 </body>
